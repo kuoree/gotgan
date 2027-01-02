@@ -5,8 +5,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const API = 'https://www.kmas.or.kr/openapi/search/bookAndWebtoonList', SIZE = 100, MAX_CALLS = 900;
-// API에 '웹툰만' 고르는 조건이 없어 플랫폼마다 나눠 받습니다. 이름이 다르면 0건으로 나오니, 확인 결과를 보고 더하거나 고치세요.
-export const PLATFORMS = ['네이버웹툰', '네이버시리즈', '카카오페이지', '카카오웹툰', '리디북스', '레진코믹스', '봄툰', '탑툰', '투믹스', '미스터블루', '원스토리', '네이트툰앤북', '버프툰', '코미코', '피너툰', '케이툰', '저스툰', '애니툰', '만화경', '배틀코믹스', '무툰', '큐툰', '포스타입', '딜리헙', '블라이스'];
+// API에 '웹툰만' 고르는 조건이 없어 플랫폼마다 나눠 받습니다(2027년 1월 기준 모두 더해 약 530번 호출).
+// 원스토리, 네이트툰앤북, 미스터블루처럼 다른 곳의 작품을 함께 파는 곳과 성인 위주인 곳은 하루 한도를 아끼려고 뺐습니다.
+export const PLATFORMS = ['네이버웹툰', '네이버시리즈', '카카오페이지', '카카오웹툰', '리디북스', '레진코믹스', '봄툰', '코미코', '버프툰', '포스타입', '만화경', '딜리헙', '저스툰'];
 const one = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 const names = v => one(v).split(/[,;/]/).map(s => s.replace(/\s*(글|그림|원작|저|작가)$/, '').trim()).filter(Boolean).join(', ');
 const adult = x => /19|성인|청소년\s*(관람|이용)?\s*불가/.test(one(x.ageGradCdNm)) || /19\s*세/.test(one(x.title));
