@@ -1,0 +1,41 @@
+name: 만화규장각 목록 받기
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 무엇을 할까요?
+        type: choice
+        default: 연결만 확인
+        options: [연결만 확인, 전체 목록 받기]
+permissions:
+  contents: read
+concurrency: catalog
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - if: inputs.mode == '연결만 확인'
+        run: node tools/catalog.mjs --check
+        env:
+          KMAS_KEY: ${{ secrets.KMAS_KEY }}
+      - if: inputs.mode == '전체 목록 받기'
+        run: node tools/catalog.mjs
+        env:
+          KMAS_KEY: ${{ secrets.KMAS_KEY }}
+      - if: inputs.mode == '전체 목록 받기'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add public/catalog
+          if git diff --cached --quiet; then echo "바뀐 작품이 없어요."; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "만화규장각 웹툰 목록 업데이트"
+          git push
+          gh workflow run deploy.yml --ref "$GITHUB_REF_NAME"

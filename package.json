@@ -1,0 +1,12 @@
+{
+  "name": "gotgan",
+  "version": "7.0.0",
+  "private": true,
+  "type": "module",
+  "description": "취향곳간 · 보던 작품을 담고 이어보는 웹앱",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "build": "node tools/build.mjs",
+    "dev": "node tools/build.mjs && node tools/serve.mjs"
+  }
+}

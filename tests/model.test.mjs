@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Book, clean, fit, mergeRecord, phase, safeUrl, uid, isHigh } from '../public/js/model.js';
+import { makeDb, makeFirst, untouched, firstId, TEMPLATES } from '../public/js/templates.js';
+import { addExample, EXAMPLE } from '../public/js/example.js';
+const view = b => JSON.stringify(b.all().map(r => [r.id, Object.entries(r.f).sort()]).sort());
+const copy = b => structuredClone(b.all());
+
+test('어떤 순서로 합쳐도 같은 결과가 된다', () => {
+  const base = new Book(); base.change(p => { makeDb(p, uid, '웹툰', { id: 'd' }); for (let i = 0; i < 6; i++) p('w' + i, 'work', { db: 'd', title: '작품' + i, del: 0 }); });
+  for (let round = 0; round < 60; round++) {
+    const three = [0, 1, 2].map(n => { const b = new Book(); b.merge(copy(base)); for (let i = 0; i < 12; i++) b.change(p => p('w' + Math.floor(Math.random() * 9), 'work', { [['title', 'v:d.3', 'del', 'cover'][Math.floor(Math.random() * 4)]]: [n, 1, 2, null][Math.floor(Math.random() * 4)] }), 1e12 + Math.floor(Math.random() * 5)); return b; });
+    const out = [[0, 1, 2], [2, 1, 0], [1, 0, 2, 1, 0]].map(order => { const b = new Book(); for (const i of order) b.merge(copy(three[i])); return view(b); }); assert.equal(new Set(out).size, 1);
+  }
+});
+test('두 기기에서 다른 칸을 고치면 둘 다 남고, 같은 칸은 나중 것이 남는다', () => {
+  const a = new Book(), b = new Book(); a.change(p => p('w', 'work', { title: '가', del: 0 })); b.merge(copy(a)); a.change(p => p('w', 'work', { 'v:x': 3 })); b.change(p => p('w', 'work', { title: '나' })); a.merge(copy(b)); b.merge(copy(a));
+  assert.equal(view(a), view(b)); assert.deepEqual([a.get('w').f.title, a.get('w').f['v:x']], ['나', 3]);
+});
+test('시계가 앞선 기기를 만나도 그 뒤에 고친 것이 이긴다', () => { const a = new Book(); a.merge([{ id: 'w', k: 'work', f: { title: '미래' }, t: { title: Date.now() + 9e9 } }]); a.change(p => p('w', 'work', { title: '지금' })); const b = new Book(); b.merge([{ id: 'w', k: 'work', f: { title: '미래' }, t: { title: Date.now() + 9e9 } }]); b.merge(copy(a)); assert.equal(b.get('w').f.title, '지금'); });
+test('되돌리기는 다른 기기에도 전해지고, 그 사이 다른 기록은 건드리지 않는다', () => { const a = new Book(); a.change(p => { p('w', 'work', { db: 'd', title: '가', del: 0 }); p('z', 'work', { db: 'd', title: '둘', del: 0 }); }); const b = new Book(); const undo = a.change(p => p('w', 'work', { title: '나', 'v:x': 1 })); b.merge(copy(a)); a.change(p => p('z', 'work', { title: '둘둘' })); undo(); b.merge(copy(a)); assert.deepEqual([b.get('w').f.title, b.get('w').f['v:x'], b.get('z').f.title], ['가', null, '둘둘']); const gone = a.change(p => p('n', 'work', { title: '새것', del: 0 })); gone(); assert.equal(a.get('n').f.del, 2); });
+test('휴지통: 지운 데이터베이스에 딸린 것은 함께 사라지고 함께 돌아온다', () => { const b = new Book(); b.change(p => { makeDb(p, uid, '웹툰', { id: 'd' }); p('w', 'work', { db: 'd', title: '가', del: 0 }); p('n', 'note', { work: 'w', text: '말', at: 1, del: 0 }); }); const undo = b.change(p => p('d', 'db', { del: 1 })); assert.equal(b.dbs().length, 0); assert.deepEqual(b.trash().map(r => r.id), ['d']); undo(); assert.equal(b.works('d').length, 1); b.change(p => p('d', 'db', { del: 1 })); assert.equal(b.purge().length, 0); b.purge(() => true); assert.ok(b.all().every(r => r.f.del === 2 && Object.keys(r.f).length === 1)); });
+test('영구 삭제한 것은 옛 기기가 다시 가져와도 살아나지 않고, 일부러 되살리면 돌아온다', () => { const a = new Book(); a.change(p => p('w', 'work', { title: '가', del: 0 })); const old = copy(a); a.change(p => p('w', 'work', { del: 2 })); a.merge(old); assert.deepEqual(a.get('w').f, { del: 2 }); a.change(p => p('w', 'work', { title: '가', del: 0 })); assert.equal(a.get('w').f.title, '가'); });
+test('이상한 자료는 받지 않는다', () => { for (const r of [null, 1, {}, { id: '../x', k: 'work', f: {}, t: {} }, { id: 'a', k: 'evil', f: {}, t: { a: 1 } }, { id: '__proto__', k: 'work', f: { a: 1 }, t: { a: 1 } }]) assert.equal(clean(r), null); const r = clean(JSON.parse('{"id":"a","k":"work","f":{"title":"가","__proto__":{"x":1},"bad":{"deep":1},"n":1e999},"t":{"title":5,"__proto__":5,"bad":5,"n":5,"neg":-1}}')); assert.deepEqual(Object.keys(r.f), ['title']); assert.equal(({}).x, undefined); });
+test('칸 형식에 맞지 않는 값은 비운다', () => { assert.equal(fit('number', '1,234'), 1234); assert.equal(fit('number', '12abc'), null); assert.equal(fit('number', 0), 0); assert.equal(fit('stars', '★★★'), 3); assert.equal(fit('stars', 9), null); assert.equal(fit('date', '2026년 2월 3일'), '2026-02-03'); assert.equal(fit('date', '2026-02-31'), null); assert.deepEqual(fit('multi', '회귀, #복수, 회귀'), ['회귀', '복수']); assert.equal(fit('url', 'javascript:alert(1)'), null); });
+test('주소는 안전한 것만', () => { assert.equal(safeUrl('comic.naver.com/a'), 'https://comic.naver.com/a'); for (const u of ['javascript:1', 'data:text/html,x', 'https://a:b@c.com', 'file:///etc', '그냥 글', 'http://localhost']) assert.equal(safeUrl(u), ''); });
+test('상태의 뜻', () => { for (const t of Object.values(TEMPLATES)) { const s = t.props.find(p => p.role === 'state'); if (s) assert.deepEqual(s.options.map(phase), ['want', 'doing', 'done', 'stop'], s.options.join()); } });
+test('처음 만드는 데이터베이스는 어느 기기에서나 같고, 쓰기 시작하면 내 것이 된다', () => { const a = new Book(), b = new Book(); makeFirst(a); makeFirst(b); assert.equal(view(a), view(b)); const id = firstId('웹툰'); assert.ok(untouched(a, a.get(id))); b.change(p => p(id, 'db', { del: 1 })); a.merge(copy(b)); assert.equal(a.get(id).f.del, 1); b.change(p => p('w', 'work', { db: firstId('책'), title: '가', del: 0 })); assert.ok(!untouched(b, b.get(firstId('책')))); });
+test('예시는 지웠다가 다시 불러도 하나다', () => { const a = new Book(); a.change(addExample); const n = a.works(EXAMPLE).length; assert.equal(n, 15); a.change(p => p(EXAMPLE, 'db', { del: 1 })); a.change(addExample); assert.equal(a.works(EXAMPLE).length, n); assert.equal(a.dbs()[0].f.name, '웹툰 예시'); const r = a.rate(EXAMPLE); assert.ok(a.works(EXAMPLE).some(w => isHigh(r, a.value(w, r)))); });
+test('바뀐 것이 없으면 새로 쓰지 않는다', () => { const a = new Book(); a.change(p => p('w', 'work', { title: '가' })); const r = a.get('w'); a.change(p => p('w', 'work', { title: '가', memo: null })); assert.equal(a.get('w'), r); assert.equal(mergeRecord(r, structuredClone(r)), r); });
